@@ -6,7 +6,7 @@
 
 Deterministic workflow orchestration on PostgreSQL alone: declarative YAML, every run pinned to a version and replayable, started from the CLI, the HTTP API, MCP, a cron schedule or a trigger. It runs HTTP calls, LLM calls and tool-using agents with budgets and human approval. Self-hosted, MIT licensed.
 
-Status: v0.2.0-alpha.8 (prerelease). Expect rough edges and breaking changes before 1.0.
+Status: v0.2.0-alpha.9 (prerelease). Expect rough edges and breaking changes before 1.0.
 
 ---
 
@@ -17,7 +17,7 @@ Status: v0.2.0-alpha.8 (prerelease). Expect rough edges and breaking changes bef
 brew install dszczyt/tap/orkestra
 
 # Container image (server and worker), tagged by release, for example
-docker pull ghcr.io/dszczyt/orkestra:v0.2.0-alpha.8
+docker pull ghcr.io/dszczyt/orkestra:v0.2.0-alpha.9
 ```
 
 Prebuilt binaries for Linux, macOS and Windows are on the [releases page](https://github.com/dszczyt/orkestra-releases/releases). Download the archive for your platform, extract it and put `orkestra` on your `PATH`.
@@ -172,7 +172,7 @@ spec:
 
 ## CLI reference
 
-Global flags: `--context <path>` (context file), `--config <file>` (default `$HOME/.orkestra.yaml`). Put them before the subcommand. Run `orkestra <command> --help` for the full text.
+Global flags: `--context <path>` (context file). Put them before the subcommand. Run `orkestra <command> --help` for the full text.
 
 | Command | Purpose |
 |---|---|
@@ -196,7 +196,9 @@ Also available: `orkestra describe <workflow>` (structure, `--graph` for an ASCI
 
 ### run
 
-Flags: `--input <json>`, `--input-file <path>`, `--resource <path>` (repeatable), `--resume-from <step>`, `--restart`, `--initial-step <step>` (`-i`), `--stop-at <step>`, `--step` (`-s`, pause after each step), `--dry-run`, `--mock-output <step=json|step=@file>` (implies `--dry-run`), `--timeout <duration>`, `--set <name.key=value>`, `--configmap <name=path>`, `--storage <file|folder|postgres>`, `--db-url <dsn>`, `--output <text|json>`, `--verbose` (`-v`), `--quiet` (`-q`).
+Flags: `--input <json>`, `--input-file <path>`, `--resource <path>` (repeatable), `--resume-from <step>`, `--restart`, `--once` (when the file declares a cron trigger, run once instead of at each tick), `--initial-step <step>` (`-i`), `--stop-at <step>`, `--step` (`-s`, pause after each step), `--dry-run`, `--mock-output <step=json|step=@file>` (implies `--dry-run`), `--timeout <duration>`, `--set <name.key=value>`, `--configmap <name=path>`, `--storage <file|postgres>`, `--db-url <dsn>`, `--output <text|json>`, `--verbose` (`-v`), `--quiet` (`-q`).
+
+With one `orkestra/trigger/cron` for the workflow in the file, `orkestra run` runs it at each tick until Ctrl-C (exit 0). `--step`, `--stop-at`, `--resume-from` and `--restart` are refused while it loops; use `--once` for those.
 
 Input is taken from `--input`, then `--input-file`, then piped stdin. With `--context`, the run is stored in that file unless `--storage` selects another backend.
 
@@ -306,6 +308,10 @@ Each feature below is a resource in the workflow YAML. `orkestra validate` check
 - **Sub-workflows** (`orkestra/operation/workflow`): runs another workflow file as a child run. A failed child fails the step with `_error.type: child_run`. The hash of the parent covers the child files, so a child runs the definition its parent started with.
 - **Timers and signals** (`orkestra/operation/wait`): `duration` is a timer. `signal`, `key` and `timeout` park the run until `POST /v1/runs/{run_id}/signals/{name}` (or `orkestra signal`) arrives.
 - **Kafka operation** (`orkestra/operation/queue/kafka`): produces the `records` of its input and succeeds when Kafka acked all of them. Retriable Kafka errors are retried by the step's `retry`. A retry can produce a record twice. The producer is idempotent and uses `acks=all`. SASL without TLS is refused unless `ORKESTRA_TRIGGER_ALLOW_INSECURE_TLS=true`.
+- **S3 operation** (`orkestra/operation/storage/s3`): `get`, `put` or `list` objects in an S3-compatible bucket. A missing key fails with `s3.not_found`; transient errors are retried by the step's `retry`; `get` reads at most 32 MiB.
+- **Exec operation** (`orkestra/operation/exec`): runs a local command, no shell, and returns `{stdout, stderr, exit_code}`; a non zero exit fails with `exec.exit`. Only with `orkestra run` and `orkestra test` on a local file; `serve` answers 422 and the worker refuses it. The step `timeout` bounds it.
+- **Cron in `orkestra run`**: a file that declares one `orkestra/trigger/cron` for its workflow runs it at each tick until Ctrl-C (a fresh run per tick, a tick during a run is skipped, exit 0). `--once` does a single run.
+- **S3 trigger lane**: `storage/s3` with `lane: true` puts its runs in one lane (named after the trigger), and `on_failure: continue` keeps the lane moving after a failed run. A full lane stalls the scan instead of dropping captures.
 - **Lanes**: runs of one lane execute one at a time, in creation order, and a failed run keeps its lane until it is forked, released (`POST /v1/runs/{id}/release-lane`) or cancelled. A lane takes at most 1000 waiting runs, then creating one more fails. A `cdc/postgres` trigger puts its runs in one lane, or spreads them over `lanes` lanes by key.
 - **Failure handling**: a `status: failed` transition routes a failed step. `on_failure: <step>` on the workflow starts a step after the first unhandled failure, for cleanup and notice. `compensate: <step>` on a step undoes it: when the run fails, each completed task gets a compensation task, newest first. The run ends `failed`.
 - **Retries and timeouts**: a step accepts `retry` and `timeout` (default `5m`, per attempt). A retry is stored in the task and survives a restart.
@@ -372,6 +378,14 @@ spec:
 Compared with v0.1.0 (2026-05-06). See the [release notes](https://github.com/dszczyt/orkestra-releases/releases) for details.
 
 - Web console: runs, triggers, task inspector, step input and output.
+- Visual workflow editor in the console (`/workflows/edit`): Visual, YAML and Split modes kept in sync, live validation through `POST /v1/workflows/validate`, register and run.
+- Run explorer with shareable filters, and a run page with a live graph, a timeline, approvals (approve or reject a tool call with the `runs:approve` scope), the result and every wait named.
+- Needs attention page: runs that block a lane, wait for approval or a signal, failed in the last 24 hours or look stuck, with inline actions (approve, reject, release lane, fork, cancel).
+- Organization page and switcher, New run and New trigger pages.
+- API: `POST /v1/workflows/validate` (diagnostics and step graph, stores nothing), `GET /v1/workflows` and `GET /v1/workflows/{hash}` (secret values are shown as `[REDACTED]`), and `workflow`, `workflow_hash` and `attention=true` filters on `GET /v1/runs`.
+- S3 operation `orkestra/operation/storage/s3` (`get`, `put`, `list`) and exec operation `orkestra/operation/exec` (only with `orkestra run` and `orkestra test`, refused by `serve`).
+- `orkestra run` loops on a cron trigger declared in the file (`--once` runs once). `lane` and `on_failure` on the `storage/s3` trigger; every S3 event is now acknowledged after its run exists, so a full lane stalls the scan instead of dropping captures.
+- Removed: the `--config` flag (it had no effect) and the `--storage=folder` backend. A directory passed as `--context` is an explicit error.
 - LLM operation, agents (`orkestra/agent`, `orkestra compile`), conversations, tools and budgets, with usage and cost recorded per call.
 - Approvals for an agent's tool calls, with the `runs:approve` key scope.
 - Recorded test cassettes (`orkestra test --record`), trajectory and usage expectations, a virtual test clock and MCP mocks.
