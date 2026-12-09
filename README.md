@@ -6,7 +6,9 @@
 
 Deterministic workflow orchestration on PostgreSQL alone: declarative YAML, every run pinned to a version and replayable, started from the CLI, the HTTP API, MCP, a cron schedule or a trigger. It runs HTTP calls, LLM calls and tool-using agents with budgets and human approval. Self-hosted, MIT licensed.
 
-Status: v0.2.0-alpha.9 (prerelease). Expect rough edges and breaking changes before 1.0.
+Status: v0.2.0-alpha.10 (prerelease). Expect rough edges and breaking changes before 1.0.
+
+> The binaries published here are the local build: `run`, `validate`, `test`, `describe`, `context`, `fork`, `replay`, `signal`, `compile`, `auth` and `mcp`, with state in a context file. The server (`serve`, `worker`, `migrate`, `users`, `keys`, `prune`, PostgreSQL storage, the HTTP API, the console and triggers on a server) is not part of the public releases. The sections below that describe it are kept as a reference for the server edition.
 
 ---
 
@@ -15,9 +17,6 @@ Status: v0.2.0-alpha.9 (prerelease). Expect rough edges and breaking changes bef
 ```bash
 # Homebrew
 brew install dszczyt/tap/orkestra
-
-# Container image (server and worker), tagged by release, for example
-docker pull ghcr.io/dszczyt/orkestra:v0.2.0-alpha.9
 ```
 
 Prebuilt binaries for Linux, macOS and Windows are on the [releases page](https://github.com/dszczyt/orkestra-releases/releases). Download the archive for your platform, extract it and put `orkestra` on your `PATH`.
@@ -62,7 +61,7 @@ Orkestra re-runs from that step, even if the run already completed, and reuses t
 
 ## Quickstart: server and console
 
-Download `compose.yaml` from the root of the [public repository](https://github.com/dszczyt/orkestra-releases), then:
+Server edition only: `compose.yaml` and the container image are not published here. From the directory of the server edition's `compose.yaml`:
 
 ```bash
 docker compose up
@@ -196,7 +195,7 @@ Also available: `orkestra describe <workflow>` (structure, `--graph` for an ASCI
 
 ### run
 
-Flags: `--input <json>`, `--input-file <path>`, `--resource <path>` (repeatable), `--resume-from <step>`, `--restart`, `--once` (when the file declares a cron trigger, run once instead of at each tick), `--initial-step <step>` (`-i`), `--stop-at <step>`, `--step` (`-s`, pause after each step), `--dry-run`, `--mock-output <step=json|step=@file>` (implies `--dry-run`), `--timeout <duration>`, `--set <name.key=value>`, `--configmap <name=path>`, `--storage <file|postgres>`, `--db-url <dsn>`, `--output <text|json>`, `--verbose` (`-v`), `--quiet` (`-q`).
+Flags: `--input <json>`, `--input-file <path>`, `--resource <path>` (repeatable), `--resume-from <step>`, `--restart`, `--once` (when the file declares a cron trigger, run once instead of at each tick), `--initial-step <step>` (`-i`), `--stop-at <step>`, `--step` (`-s`, pause after each step), `--dry-run`, `--mock-output <step=json|step=@file>` (implies `--dry-run`), `--timeout <duration>`, `--set <name.key=value>`, `--configmap <name=path>`, `--storage file`, `--output <text|json>`, `--verbose` (`-v`), `--quiet` (`-q`).
 
 With one `orkestra/trigger/cron` for the workflow in the file, `orkestra run` runs it at each tick until Ctrl-C (exit 0). `--step`, `--stop-at`, `--resume-from` and `--restart` are refused while it loops; use `--once` for those.
 
